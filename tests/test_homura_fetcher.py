@@ -47,6 +47,19 @@ class HomuraOtherCategoryTests(unittest.TestCase):
         self.assertEqual(self.fetcher.OTHER_CATEGORY_IDS[GameType.DRAGONBALL], [])
         self.assertEqual(self.fetcher.OTHER_CATEGORY_IDS[GameType.YUGIOH], [])
 
+    def test_parse_api_page_skips_same_day_store_only_item(self):
+        # 2026-11-27 当日持込限定は同名の通常BOXと重複して Fail-Safe を止めるため除外する。
+        import json
+        rows = [
+            {"id": 11940, "name": "【当日持込限定・BOX】ハドウシーカー", "price": 6800,
+             "product_sub_category": {"id": 128}},
+            {"id": 10928, "name": "【BOX】ハドウシーカー", "price": 6500,
+             "product_sub_category": {"id": 128}},
+        ]
+        text = json.dumps({"data": rows, "meta": {"total_pages": 1}})
+        items, _meta, _n = self.fetcher._parse_api_page(text, 128)
+        self.assertEqual(items, [{"name": "ハドウシーカー", "raw_code": "", "price": 6500}])
+
     def test_fetch_other_raw_dedups_responsive_double_markup(self):
         # ホムラのページは同一商品の h5 がレスポンシブ用に2重マークアップされている。
         duplicated = [

@@ -183,6 +183,11 @@ class HomuraFetcher:
                 continue
             raw_name = row.get("name") if isinstance(row.get("name"), str) else ""
             raw_name = raw_name.strip()
+            # 2026-11-27 当日持込限定は店頭持込だけの価格で郵送買取の根拠にしない。
+            # 同名の通常行（【BOX】…）と external_ref・単位が重複して Fail-Safe が
+            # duplicate_external_ref_artifact で止まり、新商品（M7）の買取価格が公開されなかったため除外。
+            if "当日持込限定" in raw_name:
+                continue
             name = self._clean_name(raw_name)
             if not name:
                 continue
