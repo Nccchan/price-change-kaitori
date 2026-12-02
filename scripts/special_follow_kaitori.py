@@ -65,7 +65,7 @@ from src.models import GameType
 from src.supabase_resolver import HomuraSupabaseResolver, normalize_ref
 from src.supabase_writer import (
     _rest, _conf, _latest_kaitori_prices, JST, _notify,
-    _latest_manual_or_natsuki_rows, _parse_iso,
+    _latest_manual_or_natsuki_rows, _parse_iso, _superseded_by_auto_row,
 )
 from src.price_increase_guard import should_hold as increase_should_hold
 from src.price_decrease_guard import should_hold as decrease_should_hold
@@ -117,6 +117,20 @@ TARGETS = {
         "note": "2026-10-17 なつき指示『カード9種類の買取準備・9種類のセットだけにする』30周年9種セット自動追従",
         "evidence_note": "2026-11-07 実測: ホムラ カテゴリ130 表示名"
                           " '30th CELEBRATION カードセット　9種セット' で ¥14,300 を確認済み(fetch_other_raw)",
+    },
+    # 2026-12-02 15:01 代表「ONE PIECE DAY'26 をホムラ＋200で自動追従」。ワンピース「その他」(sub160)。
+    # 当時の natsuki-decision ¥3,000（永続）は、この決定より前の行なので初回だけ解除する
+    # （release_natsuki_before 以降に入った natsuki 決裁値は従来どおり保護される）。
+    "OPE-OPD-2026": {
+        "game": GameType.ONEPIECE,
+        "homura_display_names": [
+            "プレミアムカードコレクション ONE PIECE DAY’26",
+        ],
+        "unit": "BOX",
+        "release_natsuki_before": "2026-12-02T06:00:00+00:00",
+        "note": "2026-12-02 代表指示 ONE PIECE DAY'26 をホムラ(sub160 商品id11954)+200で自動追従",
+        "evidence_note": "2026-12-02 実測: ホムラ 公開API products id=11954 sub_category=160 表示名"
+                          " 'プレミアムカードコレクション ONE PIECE DAY’26' で ¥4,000 を確認済み(fetch_other_raw)",
     },
 }
 
@@ -175,7 +189,7 @@ def _current_price(product_id: str, unit: str):
     return row[0] if row else None
 
 
-def _manual_hold_today(product_id: str, unit: str):
+def _manual_hold_today(product_id: str, unit: str, release_before=None):
     """(product_id, unit) の最新kaitori行が、まだ有効期限内のなつき決裁値
     (source like 'natsuki%') または一時的な手動上書き(source like 'manual%') なら
     (True, value) を返す。期限切れ・該当なしなら (False, None)。
@@ -206,6 +220,16 @@ def _manual_hold_today(product_id: str, unit: str):
         return False, None
 
     source = str(row.get("source") or "")
+    # 保護行より新しい自動行がある＝もう最新ではない（supabase_writer と同じ扱い）。
+    if _superseded_by_auto_row(row, product_id, unit):
+        return False, None
+    # 代表が後から「ホムラ追従」に切り替えた商品: その決定より前の natsuki 行は解除する。
+    if source.startswith("natsuki") and release_before:
+        vf = _parse_iso(row.get("valid_from"))
+        rb = _parse_iso(release_before)
+        if vf and rb and vf < rb:
+            print(f"[manual-hold] 追従切替前の natsuki 決裁値を解除: {product_id} {unit}")
+            return False, None
     now = datetime.now(timezone.utc)
     expires = _parse_iso(row.get("expires_at"))
     if source.startswith("natsuki"):
@@ -236,7 +260,10 @@ def run(apply: bool):
     # resolve_other_items() 経由（= products.homura_ref との単一完全一致）には依存しない。
     # ここでは生表示名を直接 ALIAS_TO_SKU（別名リスト・正規化済み）に完全一致させる
     # （部分一致・推測マッチは禁止のまま・F-058）。
-    raw_items = fetcher.fetch_other_raw(GameType.POKEMON)
+    games = {cfg.get("game", GameType.POKEMON) for cfg in TARGETS.values()}
+    raw_items = []
+    for g in games:
+        raw_items.extend(fetcher.fetch_other_raw(g))
 
     prods = {r["sku"]: r for r in _rest(
         "products?select=id,sku,homura_ref&sku=in.(" + ",".join(TARGETS) + ")")}
@@ -260,7 +287,8 @@ def run(apply: bool):
         proposed = raw_price + MARGIN_BOX
         current = _current_price(product_id, unit)
 
-        manual_hold, manual_value = _manual_hold_today(product_id, unit)
+        manual_hold, manual_value = _manual_hold_today(
+            product_id, unit, TARGETS[sku].get("release_natsuki_before"))
         if manual_hold:
             print(f"[manual-hold] 有効期限内の決裁値/手動上書きを維持: {sku} ¥{manual_value:,}")
             continue
