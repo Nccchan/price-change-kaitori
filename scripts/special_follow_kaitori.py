@@ -71,7 +71,8 @@ from src.price_increase_guard import should_hold as increase_should_hold
 from src.price_decrease_guard import should_hold as decrease_should_hold
 from notify_dedupe import notify_if_new  # noqa: E402
 
-MARGIN_BOX = 200  # 「BOXと同じ扱い」(A: PKM BOX margin) に合わせる
+MARGIN_BOX = 100  # ポケモン: 2026-12-08 代表「ホムラ＋100円に設計変更」(旧200)。pricing_rules の PKM box_offset と同値
+MARGIN_BOX_OPE = 200  # ワンピース(OPE-OPD-2026): 2026-12-02 代表「ホムラ＋200」のまま
 
 # 毎時cronで同じ「値上げ/値下げ要承認」を繰り返し送らないための重複抑止状態ファイル。
 # 保留が続く限り current は動かず proposed もほぼ同じなので、無抑止だと毎時同文が飛ぶ。
@@ -284,7 +285,8 @@ def run(apply: bool):
         if not isinstance(raw_price, int) or raw_price <= 0:
             print(f"[skip] {sku}: 価格が不正 ({raw_price!r})")
             continue
-        proposed = raw_price + MARGIN_BOX
+        margin_box = MARGIN_BOX_OPE if sku.startswith("OPE-") else MARGIN_BOX
+        proposed = raw_price + margin_box
         current = _current_price(product_id, unit)
 
         manual_hold, manual_value = _manual_hold_today(
@@ -313,7 +315,7 @@ def run(apply: bool):
             continue
 
         print(f"[candidate] {sku} {unit}: ¥{current if current is not None else '(未取得)'}"
-              f" -> ¥{proposed:,}（ホムラ {raw_price:,}+{MARGIN_BOX}）")
+              f" -> ¥{proposed:,}（ホムラ {raw_price:,}+{margin_box}）")
         rows.append({"product_id": product_id, "kind": "kaitori", "unit": unit,
                      "currency": "JPY", "value": proposed,
                      "source": "price-change-kaitori",
