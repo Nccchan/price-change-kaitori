@@ -71,7 +71,7 @@ from src.price_increase_guard import should_hold as increase_should_hold
 from src.price_decrease_guard import should_hold as decrease_should_hold
 from notify_dedupe import notify_if_new  # noqa: E402
 
-MARGIN_BOX = 100  # ポケモン: 2026-12-08 代表「ホムラ＋100円に設計変更」(旧200)。pricing_rules の PKM box_offset と同値
+MARGIN_BOX = 200  # ポケモン: 2026-12-11 代表「max(ホムラ,マサイ)+200」(12/8の+100から戻す)。pricing_rules の PKM box_offset と同値。マサイは FUT-BOX・DECK・CARDSET-9 を掲載しないのでホムラ+200
 MARGIN_BOX_OPE = 200  # ワンピース(OPE-OPD-2026): 2026-12-02 代表「ホムラ＋200」のまま
 
 # 毎時cronで同じ「値上げ/値下げ要承認」を繰り返し送らないための重複抑止状態ファイル。
